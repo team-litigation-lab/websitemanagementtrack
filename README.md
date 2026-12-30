@@ -2,13 +2,12 @@
 
 A 3-day training deck (83 slides) by Legal Support Help for staff who support US law firms.
 
-## Open the deck
+## Open the course
 
-Download the repository and open `index.html` in a browser. An internet connection is needed only for the fonts.
+Sign in to the LSH Training Portal and open **Website Management Track** from LSH Academy Index. The course opens at https://websitemanagementtrack.legalsupporthelp.workers.dev/ and only for people signed in on the Portal. `worker.js` checks this.
 
-- Next slide or reveal a quiz answer: right arrow, space or click
-- Back: left arrow
-- Speaker notes, with practice answer keys: N
+- Next slide or show a knowledge check answer: right arrow, Page Down or click
+- Back: left arrow or Page Up
 
 ## Contents
 
@@ -18,12 +17,12 @@ Download the repository and open `index.html` in a browser. An internet connecti
 | 2 | Keep it healthy: access, backups, updates, speed, forms and outages |
 | 3 | Get it found, prove it works: search, local listings, analytics and capstone |
 
-- `index.html`: the whole deck in one page
-- `slides/`: one file per slide; `deck.json` lists their order
-- `deck.css`: styles
-- `assets/`: logo
+- `public/slides.js`: every slide and the list of days. Edit the lessons here.
+- `public/track.js`, `track.css`, `slide.css`, `deck.css`: how the page and the slides look
+- `public/styles.css`, `sim.css`, `theme.css`, `lsh-no-copy.js`: copies of the Portal's shared files
+- `worker.js`, `wrangler.json`: the Portal sign-in and the Cloudflare settings
 
-`index.html` holds its own copy of every slide, so a change in `slides/` must also be made there.
+A change on `main` goes live by itself (Cloudflare). This repository is public: don't add trainer notes or practice answer keys.
 
 ## Before teaching
 
