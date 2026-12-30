@@ -6,6 +6,7 @@
    12, #day2 a day's Objectives, #scorecard the Scorecard; nothing is the dashboard. */
 (function () {
     const $ = (id) => document.getElementById(id), nav = $('tk-nav'), PORTAL = 'https://cm-training-activity.pages.dev';
+    $('tk-year').textContent = new Date().getFullYear();
     let trainer = false, cur = -1, marks = {};
 
     const { days, slides } = window.LSH_TRACK, N = slides.length, KEY = 'LSH_TRACK_' + document.body.dataset.track, PASS = 80;
