@@ -95,6 +95,25 @@ body.tk { display: flex; flex-direction: column; min-height: 100dvh; margin: 0; 
 .pg-done .tk-gold { font-size: 20px; padding: 13px 28px 11px; }
 .tk-day .hd small b { color: #15803d; }
 
+/* ---------- 🏅 the Scorecard ---------- */
+.tk-score { overflow: auto; gap: 12px; }
+.tk-score > * { flex: none; }
+.sc-head { position: sticky; top: -12px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 18px; border-radius: 12px; background: var(--tk-navy); color: #fff; }
+.sc-head h1 { flex: 1; margin: 0; font: 700 24px/1.2 Merriweather, Georgia, serif; color: #fff; } .sc-head span { font-size: 15px; }
+.sc-head select, .sc-head input { border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 12px; font: 700 15px 'Plus Jakarta Sans', sans-serif; color: #1a2238; background: #fff; max-width: 220px; }
+.sc-head .tk-btn, .sc-all .tk-btn { border-radius: 12px; padding: 9px 16px; font-size: 15px; font-weight: 800; }
+#sc-msg { margin: 0; padding: 0 18px; font-size: 16px; } #sc-msg:empty { display: none; } #sc-msg, .sc-key { background: #fff; border-radius: 10px; padding: 8px 18px; color: #1a2238; } .sc-key { margin: 0; font-size: 14px; }
+.sc-sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; text-align: center; }
+.sc-sum div { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 12px; border-radius: 12px; background: #fff; border-top: 4px solid #e8b84a; color: #1a2238; } .sc-sum b { font-size: 32px; line-height: 1; } .sc-sum div > span:last-child { font-size: 14px; }
+.sc-day { background: #fff; border-radius: 12px; overflow: auto; color: #1a2238; } .sc-day header { display: flex; align-items: center; gap: 14px; padding: 10px 18px; background: #f1f5f9; } .sc-day h3 { flex: 1; margin: 0; font-size: 18px; font-weight: 800; } .sc-day header b { font-size: 22px; }
+.sc-day table { width: 100%; border-collapse: collapse; font-size: 16px; } .sc-day th { text-align: left; padding: 9px 18px; font-size: 14px; font-weight: 800; background: var(--tk-navy); color: #fff; } .sc-day td { padding: 9px 18px; border-top: 1px solid #e2e8f0; vertical-align: top; line-height: 1.4; }
+.sc-day:not(.sc-all) td:first-child { width: 34%; } .sc-day td small { display: block; font-size: 13px; color: #a84f0c; } .sc-day td.n { font-weight: 800; white-space: nowrap; } .sc-day td.n.ok { color: #15803d; } .sc-day td.n.bad { color: #b91c1c; }
+.sc-day td ul { margin: 6px 0 0; padding-left: 20px; } .sc-day td li { margin-bottom: 8px; } .sc-day td i { font-style: normal; font-weight: 800; }
+.sc-day td input { width: 84px; border: 2px solid #94a3b8; border-radius: 8px; padding: 6px 8px; font: 800 16px 'Plus Jakarta Sans', sans-serif; color: #1a2238; } .sc-day textarea { display: block; width: calc(100% - 36px); margin: 12px 18px; box-sizing: border-box; border: 2px solid #94a3b8; border-radius: 8px; padding: 10px; font: 700 16px/1.4 'Plus Jakarta Sans', sans-serif; color: #1a2238; }
+.sc-todo { margin: 0; padding: 10px 18px; border-top: 1px solid #e2e8f0; font-size: 16px; }
+.sc-pill { display: inline-block; border-radius: 999px; padding: 4px 12px; font-size: 14px; font-weight: 800; white-space: nowrap; background: #e2e8f0; color: #1a2238; } .sc-pill.ok { background: #dcfce7; color: #166534; } .sc-pill.bad { background: #fee2e2; color: #991b1b; } .sc-pill.mid { background: #fef3c7; color: #78350f; }
+.tk-saved { position: fixed; left: 50%; bottom: 14px; z-index: 50; transform: translateX(-50%); margin: 0; padding: 10px 20px; border-radius: 12px; background: #7f1d1d; color: #fff; font-size: 16px; }
+
 /* ---------- ☰ Topics and the 🗺 Slide Map ---------- */
 .tk-map { width: min(1100px, 94vw); max-height: 88dvh; padding: 0; border: 0; border-radius: 18px; box-shadow: 0 40px 80px -30px rgba(0,0,0,.7); font-family: 'Plus Jakarta Sans', Arial, sans-serif; color: #1e293b; }
 .tk-map::backdrop { background: rgba(15,19,36,.62); }
@@ -143,7 +162,7 @@ body.tk { display: flex; flex-direction: column; min-height: 100dvh; margin: 0; 
 @media (max-width: 620px) {
   .tk-main { padding: 10px; }
   .tk-hero img, .tk-dots, #tk-full { display: none; } .tk-hero { padding: 16px 18px; }
-  .tk-stats { grid-template-columns: 1fr 1fr; }
+  .tk-stats, .sc-sum { grid-template-columns: 1fr 1fr; } .sc-day th, .sc-day td { padding: 8px 10px; } .sc-head { position: static; } .sc-head h1 { flex-basis: 100%; }
   .tk-banner .row { grid-template-columns: 1fr 1fr; } .tk-banner h1 { grid-column: 1 / -1; grid-row: 1; font-size: 21px; }
   .tk-bar { flex-wrap: wrap; } .tk-bar button { padding: 9px 12px 7px; }
   .tk-map ol { grid-template-columns: 1fr; }

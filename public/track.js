@@ -1,14 +1,12 @@
 /* The course page: the dashboard of day cards, and the lesson player (one slide at a time, sized to fill the window). The days and
    slides come from slides.js (window.LSH_TRACK). A slide sits in a shadow root with deck.css + slide.css, so the deck's styles and
    the page's never mix. A day runs in the Closing Specialist format: Objectives, Training Agenda, the modules' slides, Day Complete. A trainee
-   picks an answer in a Knowledge Check and gets a score (pass mark 80); a trainer can also just show it. Nothing is saved on the server: the last step,
-   the answers and the days completed are kept in this browser. #12 opens slide 12, #day2 a day's Objectives; nothing is the dashboard. */
+   picks an answer in a Knowledge Check and gets a score (pass mark 80); a trainer can also just show it. Their record (last step, answers,
+   best scores) is saved to their account by worker.js, with a copy in this browser; a trainer's own clicks are not saved to anyone. #12 opens slide
+   12, #day2 a day's Objectives, #scorecard the Scorecard; nothing is the dashboard. */
 (function () {
     const $ = (id) => document.getElementById(id), nav = $('tk-nav'), PORTAL = 'https://cm-training-activity.pages.dev';
-    nav.innerHTML = `<a class="tk-link" href="${PORTAL}/programs.html">← LSH Academy Index</a>`;
-    // who is signed in (worker.js): a trainee gets the watermark and the copy and print guards, a trainer doesn't
-    let trainer = false, cur = -1;
-    fetch('/api/me').then((r) => r.ok ? r.json() : null).then((me) => { if (!me) location.reload(); else { trainer = me.role === 'trainer'; if (window.lshNoCopy) lshNoCopy.setUser(me); if (cur >= 0) buttons(); } }).catch(() => {});
+    let trainer = false, cur = -1, marks = {};
 
     const { days, slides } = window.LSH_TRACK, N = slides.length, KEY = 'LSH_TRACK_' + document.body.dataset.track, PASS = 80;
     const KIND = { lesson: 'Lesson', practice: 'Practice', quiz: 'Knowledge Check' };
@@ -28,10 +26,27 @@
     const modAt = (d, n) => d.modules.reduce((m, x, k) => x[1] <= n ? k : m, 0);
     const TAG = (m) => m[0] === 'Knowledge Check' ? 'Assessment' : /^Capstone/.test(m[0]) ? 'Capstone' : /^Practice/.test(m[0]) ? 'Practice' : 'Lesson';
 
-    /* ---------- the trainee's own record, in this browser ---------- */
-    let rec = { step: '', ans: {}, done: {} };
-    try { rec = Object.assign(rec, JSON.parse(localStorage.getItem(KEY + '_REC') || '{}')); } catch (e) { /* a new record */ }
-    const save = () => { try { localStorage.setItem(KEY + '_REC', JSON.stringify(rec)); } catch (e) { /* not saved */ } };
+    /* ---------- the trainee's own record: on their account, with a copy in this browser ---------- */
+    const NEW = () => ({ step: '', ans: {}, best: {}, tries: {}, at: 0 });
+    let rec = NEW(), KEYR = '', timer = 0, dirty = false;
+    const local = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+    const keep = () => { try { localStorage.setItem(KEYR, JSON.stringify({ ...rec, dirty })); } catch (e) { /* no copy here */ } };
+    const say = (t) => { $('tk-saved').hidden = !t; $('tk-saved').textContent = t || ''; };
+    // an answer is saved within seconds; only a change of page can wait (the storage is shared with the Portal's sign-in, so few writes)
+    let due = Infinity;
+    function save(wait = 3000) { dirty = !trainer; keep(); if (trainer) return; due = Math.min(due, Date.now() + wait); clearTimeout(timer); timer = setTimeout(send, due - Date.now()); }
+    async function send(last) {
+        if (!dirty || trainer) return;
+        clearTimeout(timer); due = Infinity; const sent = JSON.stringify(rec); dirty = false;
+        try {
+            const r = await fetch('/api/record', { method: 'PUT', body: sent, headers: { 'Content-Type': 'application/json' }, keepalive: last === true });
+            if (r.status === 401) { dirty = true; keep(); say('You’ve been signed out. Open the course from the Portal again and your answers will be saved.'); return; }
+            if (!r.ok) throw 0;
+            rec.at = (await r.json()).at; keep(); say('');
+        } catch (e) { dirty = true; keep(); say('Your progress isn’t saved yet. Trying again…'); timer = setTimeout(send, 8000); }
+    }
+    addEventListener('pagehide', () => send(true));
+    document.addEventListener('visibilitychange', () => { if (document.hidden) send(true); });
     const hashOf = (s) => s.t === 'slide' ? String(s.n) : (s.t === 'obj' ? 'day' : s.t) + days[s.i].n;
     const fromHash = (h) => steps.findIndex((s) => hashOf(s) === h);
     const quizId = (n) => slides[n - 1][3].match(/id="([^"]+)"/)[1], right = (n) => slides[n - 1][3].match(/Answer: ([A-D])/)[1];
@@ -39,8 +54,23 @@
         const q = inDay(d, 'quiz'), a = q.filter((n) => rec.ans[quizId(n)]), ok = a.filter((n) => rec.ans[quizId(n)] === right(n));
         return { of: q.length, answered: a.length, ok: ok.length, all: a.length === q.length, pct: Math.round(ok.length / q.length * 100) };
     }
-    const passed = (d) => { const s = score(d); return s.all && s.pct >= PASS; };
-    const isDone = (d) => !!rec.done[d.n] && passed(d);
+    const passed = (d) => (rec.best[d.n] ?? -1) >= PASS;
+
+    /* ---------- the Scorecard's arithmetic: r is a trainee's record, m what the trainers gave them ---------- */
+    const practices = (d) => inDay(d, 'practice').map((n) => ({ id: quizId(n), topic: slides[n - 1][1].split(' · ')[0], title: slides[n - 1][2] }));
+    const avg = (a) => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
+    function dayCard(d, r, m) {
+        const kc = r.best[d.n] ?? null, ps = practices(d).map((p) => ({ ...p, score: (m.scores || {})[p.id] ?? null })), begun = kc !== null || inDay(d, 'quiz').some((n) => r.ans[quizId(n)]) || ps.some((p) => p.score !== null);
+        const total = avg([kc, ...ps.map((p) => p.score)].filter((x) => x !== null));   // (a piece not marked yet is left out, not counted as 0)
+        const result = !begun ? 'Not Started' : kc === null ? 'In Progress' : kc >= PASS && ps.every((p) => p.score === null || p.score >= PASS) ? 'Passed' : 'Needs Work';
+        const todo = []; if (kc === null) todo.push('Take the Knowledge Check.'); else if (kc < PASS) todo.push('Take the Knowledge Check again.');
+        ps.forEach((p) => { if (p.score === null) todo.push(`${p.topic} is not marked yet.`); else if (p.score < PASS) todo.push(`Redo ${p.topic}.`); });
+        return { d, kc, ps, total, result, todo };
+    }
+    function card(r, m) {
+        const ds = days.map((d) => dayCard(d, r, m)), left = ds.flatMap((x) => x.ps).filter((p) => p.score === null).length, all = ds.every((x) => x.result === 'Passed');
+        return { ds, left, total: avg(ds.map((x) => x.total).filter((x) => x !== null)), result: all ? (left ? 'Practices To Mark' : 'Ready For Certification') : ds.every((x) => x.result === 'Not Started') ? 'Not Started' : ds.some((x) => x.result === 'Needs Work') ? 'Needs Work' : 'In Progress' };
+    }
 
     /* ---------- the dashboard ---------- */
     const count = (k) => slides.filter((s) => s[0] === k).length;
@@ -48,8 +78,8 @@
     $('tk-days').style.setProperty('--cols', days.length);
     function cards() {
         $('tk-days').innerHTML = days.map((d, i) => {
-            const p = inDay(d, 'practice'), q = inDay(d, 'quiz'), s = score(d);
-            const st = isDone(d) ? `✓ Completed · ${s.pct}` : s.all ? `Score ${s.pct}` : '';
+            const p = inDay(d, 'practice'), q = inDay(d, 'quiz'), c = dayCard(d, rec, marks);
+            const st = c.kc >= PASS ? `✓ Completed · ${c.kc}` : c.kc !== null ? `Score ${c.kc}` : '';
             return `<article class="tk-day"><div class="hd"><small>${d.name}${st ? ` · <b>${st}</b>` : ''}</small><h2>${esc(d.title)}</h2></div><div class="bd"><i aria-hidden="true">${d.icon}</i><p>${esc(d.theme)}</p></div>
             <div class="ac"><button type="button" data-step="${stepOf('obj', i)}" aria-label="Start ${esc(d.name)}">Start</button><button type="button" data-map="${i}">☰ Topics · ${d.modules.length}</button></div>
             <div class="ft"><button type="button" data-go="${p[0]}">✍️ Practice · ${p.length}</button><button type="button" data-go="${q[0]}">✅ Checks · ${q.length}</button></div></article>`;
@@ -58,7 +88,7 @@
     function home() {
         at = 0; cur = -1;
         if (document.fullscreenElement) document.exitFullscreen();
-        $('tk-home').hidden = false; $('tk-player').hidden = true;
+        $('tk-home').hidden = false; $('tk-player').hidden = $('tk-score').hidden = true;
         cards();
         const k = fromHash(rec.step), s = steps[k];
         $('tk-next-t').textContent = k > 0 ? 'Pick Up Where You Left Off' : 'New Here?';
@@ -74,9 +104,9 @@
         agenda: (d) => `<div class="pg-ag"><section class="pg-seq"><h3>Activity &amp; Task Sequence</h3>${d.modules.map((m, k) => `<button type="button" data-go="${m[1]}"><span>${String(k + 1).padStart(2, '0')}</span><b>${esc(m[0])}</b><small class="${TAG(m) === 'Assessment' ? 'a' : ''}">${TAG(m)}</small></button>`).join('')}</section>
             <section class="pg-card pg-focus"><h3>Today’s Focus</h3><p class="f">${esc(d.focus)}</p><h4>🎯 Objective</h4><p>${esc(d.objectives[0])}.</p><h4>Key Takeaways</h4><ul>${li(d.takeaways)}</ul></section></div>`,
         done(d, i) {
-            const s = score(d), ok = passed(d), left = s.of - s.answered;
+            const s = score(d), ok = passed(d), left = s.of - s.answered, best = rec.best[d.n];
             return `<div class="pg-card pg-done"><h4>🏁 ${d.name} · ${esc(d.title)}</h4><h2>${ok ? `${d.name} Complete` : s.all ? 'Almost There' : 'Finish The Knowledge Check First'}</h2>
-                <p class="n"><b class="${ok ? 'ok' : ''}">${s.all ? s.pct : `${s.answered}/${s.of}`}</b><span>${s.all ? `${s.ok} of ${s.of} correct · Pass mark ${PASS}` : `${left} question${left > 1 ? 's' : ''} left to answer`}</span></p>
+                <p class="n"><b class="${ok ? 'ok' : ''}">${ok ? best : s.all ? s.pct : `${s.answered}/${s.of}`}</b><span>${ok ? `Your best score · Pass mark ${PASS}` : s.all ? `${s.ok} of ${s.of} correct · Pass mark ${PASS}` : `${left} question${left > 1 ? 's' : ''} left to answer`}</span></p>
                 <p>${ok ? (days[i + 1] ? `Next: ${days[i + 1].name}, ${esc(days[i + 1].title)}.` : 'That was the last day of the training. Well done.') : s.all ? 'Look again at the lessons you missed, then take the Knowledge Check again.' : 'A day is complete when its Knowledge Check is passed.'}</p>
                 ${ok ? `<ul>${li(d.takeaways)}</ul>` : `<button type="button" class="tk-gold" data-${s.all ? 'retake' : 'go'}="${s.all ? i : inDay(d, 'quiz').find((n) => !rec.ans[quizId(n)])}">${s.all ? 'Take It Again' : 'Go To The Knowledge Check'} →</button>`}</div>`;
         }
@@ -140,7 +170,9 @@
     function pick(o) {
         if (rec.ans[quizId(at)] || !hidden()) return;
         const l = o.querySelector('.ltr').textContent.trim();
-        rec.ans[quizId(at)] = l; save(); mark(); buttons();
+        rec.ans[quizId(at)] = l;
+        const d = days[dayOf(at)], s = score(d); if (s.all) { rec.best[d.n] = Math.max(s.pct, rec.best[d.n] ?? 0); rec.tries[d.n] = (rec.tries[d.n] || 0) + 1; }
+        save(); mark(); buttons();
         $('tk-live').textContent = l === right(at) ? 'Correct.' : `Not quite. The answer is ${right(at)}.`;
     }
     function buttons() {
@@ -153,9 +185,9 @@
         cur = Math.min(steps.length - 1, Math.max(0, k));
         const s = steps[cur], i = s.i, d = days[i], first = stepOf('obj', i), len = stepOf('done', i) - first + 1, pos = cur - first + 1, m = s.t === 'slide' ? modAt(d, s.n) : s.t === 'done' ? d.modules.length : -1;
         at = s.n || 0;
-        $('tk-home').hidden = true; $('tk-player').hidden = false; box.hidden = !at; page.hidden = !!at;
+        $('tk-home').hidden = $('tk-score').hidden = true; $('tk-player').hidden = false; box.hidden = !at; page.hidden = !!at;
         if (at) { dress(at); fit(); if (slides[at - 1][0] === 'quiz') mark(); }
-        else { if (s.t === 'done' && passed(d)) rec.done[d.n] = true; page.innerHTML = draw[s.t](d, i); page.scrollTop = 0; fitPage(); }
+        else { page.innerHTML = draw[s.t](d, i); page.scrollTop = 0; fitPage(); }
         $('tk-chip').textContent = `${d.name} · ${at ? KIND[slides[at - 1][0]] : PAGE[s.t]}`;
         $('tk-title').textContent = at ? d.modules[m][0] : d.title;
         const mEnd = at ? (d.modules[m + 1] ? d.modules[m + 1][1] : d.end + 1) - d.modules[m][1] : 0;
@@ -164,7 +196,7 @@
         $('tk-step').textContent = `Step ${pos} of ${len}`;
         $('tk-live').textContent = at ? `Slide ${at}: ${slides[at - 1][2]}` : `${d.name}: ${PAGE[s.t]}`;
         $('tk-dots').innerHTML = d.modules.map((x, j) => `<button type="button" data-go="${x[1]}" class="${j < m ? 'past' : j === m ? 'on' : ''}" title="${esc(x[0])}" aria-label="${esc(x[0])}"></button>`).join('');
-        rec.step = hashOf(s); save(); history.replaceState(null, '', '#' + rec.step);
+        rec.step = hashOf(s); save(120000); history.replaceState(null, '', '#' + rec.step);
         buttons();
     }
     const show = (n) => go(slideStep(n));
@@ -173,6 +205,75 @@
         if (f) { if (trainer) { f.classList.add('shown'); buttons(); } return; }
         if (cur < steps.length - 1) go(cur + 1); else home();
     }
+
+    /* ---------- 🏅 the Scorecard: a trainee's own, or everyone's for a trainer ---------- */
+    const sc = $('tk-score'), CLS = { 'Passed': 'ok', 'Ready For Certification': 'ok', 'Practices To Mark': 'mid', 'Needs Work': 'bad' };
+    const pill = (t) => `<span class="sc-pill ${CLS[t] || ''}">${t}</span>`, num = (v) => v === null ? '–' : v;
+    const bkey = (b) => String(b || '').trim(), when = (t) => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not yet';
+    let list = [], batch = '', who = '', open = '', poll = 0;
+    // one trainee: every day, every graded piece and why. edit: the trainer's boxes
+    function cardHtml(x, edit) {
+        const c = card(x.rec, x.marks), miss = (d) => inDay(d, 'quiz').filter((n) => x.rec.ans[quizId(n)] && x.rec.ans[quizId(n)] !== right(n));
+        const opt = (n, l) => { const t = document.createElement('div'); t.innerHTML = slides[n - 1][3]; const o = [...t.querySelectorAll('.opt')].find((e) => e.querySelector('.ltr').textContent.trim() === l); return o ? o.lastElementChild.textContent : l; };
+        const row = (name, kind, score, why) => `<tr><td>${name}<small>${kind}</small></td><td class="n">${score}</td><td>${why}</td></tr>`;
+        return `<div class="sc-sum"><div><b>${num(c.total)}</b><span>Overall</span></div><div><b>${c.ds.filter((y) => y.result === 'Passed').length}/${days.length}</b><span>Days Passed</span></div><div><b>${PASS}</b><span>Pass Mark</span></div><div>${pill(c.result)}<span>Result</span></div></div>
+            ${c.ds.map((y) => `<section class="sc-day"><header><h3>${y.d.name} · ${esc(y.d.title)}</h3><b>${num(y.total)}</b>${pill(y.result)}</header><table><thead><tr><th>Activity</th><th>Score</th><th>Why This Score</th></tr></thead><tbody>
+            ${row('Knowledge Check', `${inDay(y.d, 'quiz').length} Questions`, num(y.kc), y.kc === null ? 'Not taken yet.' : `Best of ${x.rec.tries[y.d.n] || 1} ${x.rec.tries[y.d.n] > 1 ? 'tries' : 'try'}.` + (miss(y.d).length ? ` Missed on the last try:<ul>${miss(y.d).map((n) => `<li>${esc(slides[n - 1][2])}<br><i>Answered:</i> ${esc(opt(n, x.rec.ans[quizId(n)]))}<br><i>Correct:</i> ${esc(opt(n, right(n)))}</li>`).join('')}</ul>` : ''))}
+            ${y.ps.map((p) => row(esc(p.title), esc(p.topic), edit ? `<input type="number" min="0" max="100" step="1" inputmode="numeric" data-p="${p.id}" value="${p.score ?? ''}" aria-label="Score for ${esc(p.topic)}, 0 to 100">` : num(p.score), p.score === null ? 'Not marked yet.' : p.score >= PASS ? 'Marked by your trainer. Passed.'.replace('your trainer', edit ? 'a trainer' : 'your trainer') : `Marked by ${edit ? 'a' : 'your'} trainer. Below ${PASS}: do it again.`)).join('')}
+            </tbody></table>${y.todo.length ? `<p class="sc-todo"><b>Next:</b> ${esc(y.todo.join(' '))}</p>` : ''}</section>`).join('')}
+            <section class="sc-day"><header><h3>Trainer’s Remark</h3></header>${edit ? `<textarea id="sc-note" maxlength="500" rows="3" aria-label="Trainer’s remark" placeholder="What went well, and what to work on. The trainee sees this.">${esc(x.marks.note || '')}</textarea>` : `<p class="sc-todo">${esc(x.marks.note || 'No remark yet.')}</p>`}</section>`;
+    }
+    function drawScore() {
+        const keepTop = sc.scrollTop, one = trainer && open ? list.find((x) => x.id === open) : null;
+        if (!trainer) sc.innerHTML = `<div class="sc-head"><h1>🏅 My Scorecard</h1><button type="button" class="tk-btn" data-home>← Dashboard</button></div>` + cardHtml({ rec, marks }, false);
+        else if (one) sc.innerHTML = `<div class="sc-head"><h1>🏅 ${esc(one.rec.name)}</h1><span>${esc(bkey(one.rec.batch) || 'No batch')} · Last active ${when(one.rec.at)}</span><button type="button" class="tk-btn" data-all>← All Scorecards</button><button type="button" class="tk-gold" id="sc-save">Save Marks</button></div><p id="sc-msg" role="status"></p>` + cardHtml(one, true);
+        else {
+            const batches = [...new Set(list.map((x) => bkey(x.rec.batch)))].sort(), rows = shown();
+            sc.innerHTML = `<div class="sc-head"><h1>🏅 Scorecards</h1><select id="sc-batch" aria-label="Batch"><option value="">All Batches</option>${batches.map((b) => `<option value="${esc(b)}"${b === batch ? ' selected' : ''}>${esc(b || 'No batch')}</option>`).join('')}</select><input id="sc-who" type="search" placeholder="Find a trainee" aria-label="Find a trainee" value="${esc(who)}"><button type="button" class="tk-btn" data-home>← Dashboard</button><button type="button" class="tk-btn" id="sc-re">↻ Refresh</button><button type="button" class="tk-gold" id="sc-csv"${rows.length ? '' : ' disabled'}>⬇ Download</button></div><p id="sc-msg" role="status"></p>
+                <section class="sc-day sc-all"><table><thead><tr><th>Trainee</th><th>Batch</th>${days.map((d) => `<th>${d.name}</th>`).join('')}<th>Overall</th><th>Result</th><th>Last Active</th><th></th></tr></thead><tbody>${rows.map((x) => { const c = card(x.rec, x.marks); return `<tr><td>${esc(x.rec.name)}</td><td>${esc(bkey(x.rec.batch))}</td>${c.ds.map((y) => `<td class="n ${CLS[y.result] || ''}">${num(y.total)}</td>`).join('')}<td class="n"><b>${num(c.total)}</b></td><td>${pill(c.result)}</td><td>${when(x.rec.at)}</td><td><button type="button" class="tk-btn" data-open="${esc(x.id)}">Open</button></td></tr>`; }).join('') || `<tr><td colspan="${days.length + 6}">${list.length ? 'No trainee matches.' : 'No trainee has opened this course yet. They appear here the first time they do.'}</td></tr>`}</tbody></table></section>
+                <p class="sc-key">A day’s score is the average of its Knowledge Check (best try) and the practices a trainer has marked. A day is passed when each of these is ${PASS} or more. New work can take a minute to appear.</p>`;
+        }
+        sc.scrollTop = keepTop;
+    }
+    const shown = () => list.filter((x) => (!batch || bkey(x.rec.batch) === batch) && String(x.rec.name).toLowerCase().includes(who.trim().toLowerCase())).sort((a, b) => bkey(a.rec.batch).localeCompare(bkey(b.rec.batch)) || String(a.rec.name).localeCompare(String(b.rec.name)));
+    const msg = (t) => { if ($('sc-msg')) $('sc-msg').textContent = t; };
+    async function loadScores(quiet) {
+        try {
+            const r = await fetch(trainer ? '/api/records' : '/api/record'); if (!r.ok) throw 0; const o = await r.json();
+            // (the storage can show an old copy for a minute: marks just saved here stay)
+            if (trainer) list = o.map((x) => { const b = list.find((y) => y.id === x.id); return b && (b.marks.at || 0) > (x.marks.at || 0) ? { ...x, marks: b.marks } : x; }); else if ((o.marks.at || 0) >= (marks.at || 0)) marks = o.marks;
+            if (!sc.hidden && !(trainer && open && quiet) && document.activeElement !== $('sc-who')) drawScore();
+        } catch (e) { if (!sc.hidden) msg('The scores couldn’t be loaded. Press Refresh to try again.'); }
+    }
+    function scorecard() {
+        at = 0; cur = -1; open = '';
+        if (document.fullscreenElement) document.exitFullscreen();
+        $('tk-home').hidden = $('tk-player').hidden = true; sc.hidden = false; sc.scrollTop = 0;
+        history.replaceState(null, '', '#scorecard'); drawScore(); if (trainer && !list.length) msg('Loading…'); loadScores();
+        clearInterval(poll); poll = setInterval(() => { if (sc.hidden) clearInterval(poll); else if (!document.hidden) loadScores(true); }, 300000);
+    }
+    async function saveMarks() {
+        const x = list.find((y) => y.id === open), scores = {}; let bad = null;
+        sc.querySelectorAll('[data-p]').forEach((i) => { const v = i.value.trim(); if (i.validity.badInput || (v && !(/^\d+$/.test(v) && +v <= 100))) bad = bad || i; else if (v) scores[i.dataset.p] = +v; });
+        if (bad) { msg('Scores are whole numbers from 0 to 100.'); bad.focus(); return; }
+        $('sc-save').disabled = true; msg('Saving…');
+        try {
+            const r = await fetch('/api/marks', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: x.id, scores, note: $('sc-note').value }) }); if (!r.ok) throw 0;
+            x.marks = await r.json(); drawScore(); msg('Saved.');
+        } catch (e) { $('sc-save').disabled = false; msg('Not saved. Check your connection and press Save Marks again.'); }
+    }
+    function download() {
+        const q = (v) => { let t = String(v ?? ''); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+        const rows = [['Trainee', 'Batch', ...days.map((d) => d.name), 'Overall', 'Result', 'Last Active']].concat(shown().map((x) => { const c = card(x.rec, x.marks); return [x.rec.name, x.rec.batch, ...c.ds.map((y) => y.total), c.total, c.result, x.rec.at ? new Date(x.rec.at).toISOString().slice(0, 10) : '']; }));
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = `${document.title} Scorecards${batch ? ' ' + batch : ''}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }
+    sc.addEventListener('click', (ev) => {
+        const t = (s) => ev.target.closest(s), o = t('[data-open]');
+        if (o) { open = o.dataset.open; sc.scrollTop = 0; drawScore(); } else if (t('[data-all]')) { open = ''; drawScore(); loadScores(); } else if (t('[data-home]')) home();
+        else if (t('#sc-re')) { msg('Refreshing…'); loadScores(); } else if (t('#sc-csv')) download(); else if (t('#sc-save')) saveMarks();
+    });
+    sc.addEventListener('change', (ev) => { if (ev.target.id === 'sc-batch') { batch = ev.target.value; drawScore(); } });
+    sc.addEventListener('input', (ev) => { if (ev.target.id === 'sc-who') { who = ev.target.value; const p = ev.target.selectionStart; drawScore(); $('sc-who').focus(); $('sc-who').setSelectionRange(p, p); } });
 
     /* ---------- ☰ Topics and the 🗺 Slide Map ---------- */
     const map = $('tk-map');
@@ -203,6 +304,24 @@
         else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); if (cur > 0) go(cur - 1); }
         else if (at && slides[at - 1][0] === 'quiz' && /^[a-d1-4]$/i.test(ev.key)) { const o = stage.querySelectorAll('.opt')['abcd1234'.indexOf(ev.key.toLowerCase()) % 4]; if (o) pick(o); }
     });
-    window.addEventListener('hashchange', () => { const h = location.hash.slice(1), k = fromHash(h); if (k >= 0 && k !== cur) go(k); else if (!h && cur >= 0) home(); });
-    const k0 = fromHash(location.hash.slice(1)); if (k0 >= 0) go(k0); else home();
+    window.addEventListener('hashchange', () => { const h = location.hash.slice(1), k = fromHash(h); if (h === 'scorecard') { if (sc.hidden) scorecard(); return; } if (k >= 0 && k !== cur) go(k); else if (!h && $('tk-home').hidden) home(); });
+    // who is signed in, and their record, then the page. A trainee gets the watermark and the copy and print guards, a trainer doesn't
+    (async () => {
+        let me = null;
+        try { const r = await fetch('/api/me'); if (r.status === 401) { location.reload(); return; } me = await r.json(); } catch (e) { /* no connection: the lessons still open */ }
+        trainer = !!me && me.role === 'trainer'; if (me && window.lshNoCopy) lshNoCopy.setUser(me);
+        KEYR = `${KEY}_REC_${me ? me.id || 'trainer' : 'offline'}`;
+        try { localStorage.removeItem(KEY + '_REC'); } catch (e) { /* (the record from before it was kept by person) */ }
+        const mine = local(KEYR); if (mine) { dirty = !!mine.dirty && !trainer; delete mine.dirty; rec = Object.assign(NEW(), mine); }
+        if (me && !trainer) try {
+            const o = await (await fetch('/api/record')).json(); marks = o.marks;
+            // the newer copy, and the best scores of both
+            const top = (a, b) => { const r = { ...a }; for (const k in b) r[k] = Math.max(b[k], r[k] ?? 0); return r; };
+            const best = top(o.rec.best, rec.best), tries = top(o.rec.tries, rec.tries), theirs = o.rec.at > rec.at;
+            if (theirs) rec = { step: o.rec.step, ans: o.rec.ans, at: o.rec.at }; Object.assign(rec, { best, tries });
+            if (dirty) save(); else keep();
+        } catch (e) { say('Your saved progress couldn’t be loaded. Refresh the page to try again.'); }
+        nav.innerHTML = `${me ? `<a class="tk-link" href="#scorecard">🏅 ${trainer ? 'Scorecards' : 'My Scorecard'}</a> ` : ''}<a class="tk-link" href="${PORTAL}/programs.html">← LSH Academy Index</a>`;
+        const h = location.hash.slice(1), k0 = fromHash(h); if (h === 'scorecard' && me) scorecard(); else if (k0 >= 0) go(k0); else home();
+    })();
 })();

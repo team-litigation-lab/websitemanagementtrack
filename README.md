@@ -11,7 +11,9 @@ Sign in to the LSH Training Portal and open **Website Management Track** from LS
 
 ## How a day runs
 
-The Closing Specialist format: Day card, Objectives, Training Agenda, the modules with their practices, the Knowledge Check (pass mark 80), then Day Complete. Answers and scores are kept in the trainee's own browser.
+The Closing Specialist format: Day card, Objectives, Training Agenda, the modules with their practices, the Knowledge Check (pass mark 80), then Day Complete. Answers and best scores are saved to the trainee's account (`LSH_KV`, by Portal account id).
+
+**🏅 Scorecard:** a trainee sees their own; a trainer sees everyone who has opened the course, by batch, marks the practices and the capstone (0 to 100), leaves a remark and downloads a CSV. A day's score is the average of its Knowledge Check (best try) and the practices marked so far; it is passed when each of them is 80 or more. Ready For Certification needs every day passed and every practice marked.
 
 ## Contents
 
