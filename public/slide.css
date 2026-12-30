@@ -55,3 +55,5 @@ x-shape { display: block; }
 #s section.cover h1 { font-size: 124px !important; line-height: 1; color: #fff; }
 #s section.cover .eyebrow { font-size: 38px; color: var(--gold); }
 #s section.cover .lead { color: #e6eaf3; font-size: 46px; }
+/* icon: white where the computer draws the emoji in one color */
+.paper > .ic { color: #fff; }
