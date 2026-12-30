@@ -118,7 +118,7 @@
             const s = score(d), ok = passed(d), left = s.of - s.answered, best = rec.best[d.n];
             return `<div class="pg-card pg-done"><h4>🏁 ${d.name} · ${esc(d.title)}</h4><h2>${ok ? `${d.name} Complete` : s.all ? 'Almost There' : 'Finish The Knowledge Check First'}</h2>
                 <p class="n"><b class="${ok ? 'ok' : ''}">${ok ? best : s.all ? s.pct : `${s.answered}/${s.of}`}</b><span>${ok ? `Your best score · Pass mark ${PASS}` : s.all ? `${s.ok} of ${s.of} correct · Pass mark ${PASS}` : `${left} question${left > 1 ? 's' : ''} left to answer`}</span></p>
-                <p>${ok ? (days[i + 1] ? `Next: ${days[i + 1].name}, ${esc(days[i + 1].title)}.` : 'That was the last day of the training. Well done.') : s.all ? 'Look again at the lessons you missed, then take the Knowledge Check again.' : 'A day is complete when its Knowledge Check is passed.'}</p>
+                <p>${ok ? (days[i + 1] ? `When it’s time for ${days[i + 1].name}, open its card on the Dashboard.` : 'That was the last day of the training. Well done.') : s.all ? 'Look again at the lessons you missed, then take the Knowledge Check again.' : 'A day is complete when its Knowledge Check is passed.'}</p>
                 ${ok ? `<ul>${li(d.takeaways)}</ul>` : `<button type="button" class="tk-gold" data-${s.all ? 'retake' : 'go'}="${s.all ? i : inDay(d, 'quiz').find((n) => !rec.ans[quizId(n)])}">${s.all ? 'Take It Again' : 'Go To The Knowledge Check'} →</button>`}</div>`;
         }
     };
@@ -191,7 +191,7 @@
         const end = cur === steps.length - 1, ask = !!hidden(), up = steps[cur + 1], s = steps[cur], turn = up && up.i === s.i && up.p !== s.p;   // (turn: the next page of the day)
         $('tk-next').disabled = ask && !trainer;
         $('tk-next').textContent = ask ? (trainer ? 'Show Answer' : 'Pick An Answer') : s.t === 'obj' ? `Start ${days[s.i].name} →` : s.t === 'done' ? (end ? '🏁 Finish' : '🏁 END Of Day') : s.t === 'check' ? (score(days[s.i]).all ? 'Review Answers →' : 'Start →') : turn ? `${ROUTE[up.p].join(' ')} →` : 'Next →';
-        $('tk-up').hidden = end; if (!end) $('tk-up-t').textContent = up.t === 'obj' ? days[up.i].name + ' Objectives' : (turn && up.p === 1 ? 'Practice Lab: ' : '') + name(up);
+        $('tk-up').hidden = s.t === 'done'; if (s.t !== 'done') $('tk-up-t').textContent = (turn && up.p === 1 ? 'Practice Lab: ' : '') + name(up);
     }
     function go(k) {
         cur = Math.min(steps.length - 1, Math.max(0, k));
@@ -234,8 +234,9 @@
     function next() {
         const f = hidden();
         if (f) { if (trainer) { f.classList.add('shown'); buttons(); } return; }
-        if (cur < steps.length - 1) go(cur + 1); else home();
+        if (steps[cur].t !== 'done') go(cur + 1); else home();   // a day ends at the day cards: trainees open the next day from its card
     }
+    const prev = () => steps[cur].t === 'obj' ? home() : go(cur - 1);
 
     /* ---------- 🏅 the Scorecard: a trainee's own, or everyone's for a trainer ---------- */
     const sc = $('tk-score'), CLS = { 'Passed': 'ok', 'Ready For Certification': 'ok', 'Practices To Mark': 'mid', 'Needs Work': 'bad' };
@@ -323,7 +324,7 @@
         else if (ev.target === map || t('#tk-map-x')) map.close();
     });
     $('tk-dash').onclick = home;
-    $('tk-prev').onclick = () => cur > 0 ? go(cur - 1) : home();
+    $('tk-prev').onclick = prev;
     $('tk-next').onclick = next;
     root.addEventListener('click', (ev) => { const o = ev.target.closest('.opt'); if (o && slides[at - 1][0] === 'quiz' && hidden()) pick(o); else if (!hidden() && steps[cur].p === 0) next(); });
     root.addEventListener('keydown', (ev) => { const o = ev.target.closest('.opt'); if (o && (ev.key === 'Enter' || ev.key === ' ') && slides[at - 1][0] === 'quiz') { ev.preventDefault(); pick(o); } });
@@ -332,7 +333,7 @@
     document.addEventListener('keydown', (ev) => {
         if (cur < 0 || map.open || ev.altKey || ev.ctrlKey || ev.metaKey) return;
         if (ev.key === 'ArrowRight' || ev.key === 'PageDown') { ev.preventDefault(); next(); }
-        else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); if (cur > 0) go(cur - 1); }
+        else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); if (steps[cur].t !== 'obj') prev(); }
         else if (at && slides[at - 1][0] === 'quiz' && /^[a-d1-4]$/i.test(ev.key)) { const o = stage.querySelectorAll('.opt')['abcd1234'.indexOf(ev.key.toLowerCase()) % 4]; if (o) pick(o); }
     });
     window.addEventListener('hashchange', () => { const h = location.hash.slice(1), k = fromHash(h); if (h === 'scorecard') { if (sc.hidden) scorecard(); return; } if (h === 'lab') { lab(); return; } if (k >= 0 && k !== cur) go(k); else if (!h && $('tk-home').hidden) home(); });
