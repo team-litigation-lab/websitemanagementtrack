@@ -209,7 +209,7 @@
     }
     new ResizeObserver(fit).observe(box);
     root.querySelectorAll('link').forEach((l) => l.addEventListener('load', fit));
-    if (document.fonts) { document.fonts.ready.then(fit); document.fonts.addEventListener('loadingdone', fit); }
+    if (document.fonts) { const both = () => { fit(); fitPage(); }; document.fonts.ready.then(both); document.fonts.addEventListener('loadingdone', both); }
 
     const hidden = () => at ? stage.querySelector('.fragment:not(.shown)') : null;
     // a Knowledge Check: the trainee's pick, right or wrong, with the answer under it
