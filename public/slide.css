@@ -57,3 +57,6 @@ x-shape { display: block; }
 #s section.cover .lead { color: #e6eaf3; font-size: 46px; }
 /* icon: white where the computer draws the emoji in one color */
 .paper > .ic { color: #fff; }
+/* a Knowledge Check's choices: pick one; green is the answer, red a wrong pick */
+.quiz .opt { cursor: pointer; } .quiz .opt:hover, .quiz .opt:focus-visible { outline: 5px solid var(--gold); }
+.quiz .opt.good { background: #dcfce7; outline: 5px solid #15803d; } .quiz .opt.bad { background: #fee2e2; outline: 5px solid #b91c1c; }

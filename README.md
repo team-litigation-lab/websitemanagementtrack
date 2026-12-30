@@ -1,6 +1,6 @@
 # Website Management for Law Firms
 
-A 3-day training deck (83 slides) by Legal Support Help for staff who support US law firms.
+A 3-day training deck (80 slides) by Legal Support Help for staff who support US law firms.
 
 ## Open the course
 
@@ -8,6 +8,10 @@ Sign in to the LSH Training Portal and open **Website Management Track** from LS
 
 - Next slide or show a knowledge check answer: right arrow, Page Down or click
 - Back: left arrow or Page Up
+
+## How a day runs
+
+The Closing Specialist format: Day card, Objectives, Training Agenda, the modules with their practices, the Knowledge Check (pass mark 80), then Day Complete. Answers and scores are kept in the trainee's own browser.
 
 ## Contents
 

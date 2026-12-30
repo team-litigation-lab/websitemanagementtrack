@@ -70,6 +70,31 @@ body.tk { display: flex; flex-direction: column; min-height: 100dvh; margin: 0; 
 .tk-up b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28vw; }
 .tk-player:fullscreen { padding: 10px; background: #191d38; }
 
+/* ---------- a day's Objectives, Training Agenda and Day Complete ---------- */
+.tk-page { flex: 1; min-height: 0; border-radius: 10px; overflow: auto; font-family: 'League Spartan', Arial, sans-serif; }
+.tk-page > div { min-height: 100%; box-sizing: border-box; }
+.pg-card { background: #fff; color: #1a2238; border-radius: 12px; border-top: 4px solid #e8b84a; padding: 30px 40px; box-sizing: border-box; }
+.tk-page ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 20px 56px; }
+.tk-page li { position: relative; padding-left: 30px; font-size: 27px; line-height: 1.25; font-weight: 700; }
+.tk-page li::before { content: ''; position: absolute; left: 2px; top: .42em; width: 11px; height: 11px; background: #e8b84a; transform: rotate(45deg); }
+.tk-page h2 { margin: 0; font-size: 42px; line-height: 1.1; font-weight: 800; text-align: center; color: #1a2238; }
+.tk-page h3 { margin: 0 0 4px; font-size: 21px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.tk-page h4 { margin: 22px 0 8px; font-size: 20px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #a84f0c; }
+.tk-page p { margin: 0; font-size: 27px; line-height: 1.3; font-weight: 700; }
+.pg-obj { display: flex; flex-direction: column; justify-content: center; gap: 40px; padding: 30px 90px; }
+.pg-ag { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 12px; }
+.pg-seq { display: flex; flex-direction: column; gap: 7px; padding: 14px 16px; border-radius: 12px; background: #232a45; color: #fff; box-sizing: border-box; }
+.pg-seq button { flex: 1; min-height: 44px; display: flex; align-items: center; gap: 16px; text-align: left; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; background: rgba(255,255,255,.07); color: #fff; padding: 6px 14px 4px; }
+.pg-seq button:hover { background: rgba(255,255,255,.15); }
+.pg-seq span { font-size: 25px; font-weight: 800; color: #e8b84a; } .pg-seq b { flex: 1; font-size: 23px; line-height: 1.1; font-weight: 800; }
+.pg-seq small { border-radius: 999px; background: rgba(255,255,255,.16); padding: 6px 13px 4px; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.pg-seq small.a { background: #e8b84a; color: #1a2238; }
+.pg-focus .f { padding-bottom: 16px; border-bottom: 1px solid #e2e8f0; } .pg-focus ul { gap: 12px 40px; }
+.pg-done { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; } .pg-done h4 { margin: 0; } .pg-done ul { margin-top: 14px; text-align: left; max-width: 1200px; }
+.pg-done .n { display: flex; flex-direction: column; gap: 4px; } .pg-done .n b { font-size: 96px; line-height: 1; } .pg-done .n b.ok { color: #15803d; } .pg-done .n span { font-size: 24px; }
+.pg-done .tk-gold { font-size: 20px; padding: 13px 28px 11px; }
+.tk-day .hd small b { color: #15803d; }
+
 /* ---------- ☰ Topics and the 🗺 Slide Map ---------- */
 .tk-map { width: min(1100px, 94vw); max-height: 88dvh; padding: 0; border: 0; border-radius: 18px; box-shadow: 0 40px 80px -30px rgba(0,0,0,.7); font-family: 'Plus Jakarta Sans', Arial, sans-serif; color: #1e293b; }
 .tk-map::backdrop { background: rgba(15,19,36,.62); }
@@ -83,6 +108,7 @@ body.tk { display: flex; flex-direction: column; min-height: 100dvh; margin: 0; 
 .tk-map li button { width: 100%; display: flex; gap: 10px; align-items: baseline; text-align: left; border: 1px solid transparent; border-radius: 10px; background: none; padding: 8px 12px; font-size: 16px; font-weight: 700; color: #1e293b; }
 .tk-map li button:hover { background: #f1f5f9; }
 .tk-map li button.on { background: rgba(219,132,55,.12); border-color: rgba(219,132,55,.45); box-shadow: inset 3px 0 0 var(--tk-orange); }
+.tk-map li.mod { grid-column: 1 / -1; margin-top: 8px; padding: 6px 12px; border-radius: 8px; background: #eef1f7; font-size: 15px; font-weight: 800; color: var(--tk-navy); }
 .tk-map li small { flex: none; width: 52px; font-size: 14px; color: #a84f0c; font-weight: 800; }
 .tk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
 
@@ -111,6 +137,7 @@ body.tk { display: flex; flex-direction: column; min-height: 100dvh; margin: 0; 
   .tk-day .bd { padding: 14px 18px; }
   .tk-slide { flex: none; aspect-ratio: 16 / 9; }
   .tk-player, .tk-stage { flex: none; }
+  .tk-page ul, .pg-ag { grid-template-columns: minmax(0, 1fr); } .tk-page li, .tk-page p { font-size: 20px; } .tk-page h2 { font-size: 28px; } .pg-card { padding: 22px 20px; } .pg-seq b { font-size: 19px; }
   .tk-player:fullscreen .tk-stage, .tk-player:fullscreen .tk-slide { flex: 1; aspect-ratio: auto; }
 }
 @media (max-width: 620px) {

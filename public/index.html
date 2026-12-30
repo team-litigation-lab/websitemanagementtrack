@@ -10,7 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700;800;900&family=League+Spartan:wght@400;600;700;800;900&family=Merriweather:wght@700;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/sim.css">
-<!-- Website Management Track (3 days, 83 slides). worker.js opens it to people signed in on the LSH Training Portal. track.js draws the page from slides.js. -->
+<!-- Website Management Track (3 days, 80 slides). worker.js opens it to people signed in on the LSH Training Portal. track.js draws the page from slides.js. -->
 <script src="/lsh-no-copy.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/track.css">
@@ -21,9 +21,9 @@
     <div class="sim-nav" id="tk-nav"></div>
 </div>
 <main class="tk-main" id="tk-home">
-    <section class="tk-hero"><img src="/lsh-logo-dark.svg" alt=""><div><h1>Website Management Track</h1><p>3 days, hands-on: design basics, safe edits, site health, and getting a law firm website found.</p></div></section>
+    <section class="tk-hero"><img src="/lsh-logo-dark.svg" alt=""><div><h1>Website Management Professional Development Workshop</h1><p>3 days, hands-on: design basics, safe edits, site health, and getting a law firm website found.</p></div></section>
     <section class="tk-strip">
-        <div class="tk-next"><div><b id="tk-next-t"></b><span id="tk-next-s"></span></div><button type="button" class="tk-gold" id="tk-resume" data-go="1">Start →</button></div>
+        <div class="tk-next"><div><b id="tk-next-t"></b><span id="tk-next-s"></span></div><button type="button" class="tk-gold" id="tk-resume" data-step="0">Start →</button></div>
         <div class="tk-stats" id="tk-stats"></div>
     </section>
     <section class="tk-days" id="tk-days" aria-label="Training days"></section>
@@ -32,6 +32,7 @@
     <section class="tk-stage">
         <header class="tk-banner"><div class="row"><span class="tk-chip" id="tk-chip"></span><h1 id="tk-title"></h1><span class="tk-badge" id="tk-badge"></span></div><div class="tk-prog"><i id="tk-prog"></i></div></header>
         <div class="tk-slide" id="tk-slide"></div>
+        <div class="tk-page" id="tk-page" hidden></div>
     </section>
     <div class="tk-bar">
         <button type="button" class="tk-btn" id="tk-dash">Dashboard</button>
