@@ -1,6 +1,6 @@
 # Website Management for Law Firms
 
-A 3-day training deck (80 slides) by Legal Support Help for staff who support US law firms.
+A 3-day training deck (94 slides) by Legal Support Help for staff who support US law firms.
 
 ## Open the course
 
@@ -18,7 +18,7 @@ The Closing Specialist format: Day card, Objectives, Training Agenda, the module
 | Day | Topic |
 | --- | --- |
 | 1 | Design it, edit it safely (includes website design basics) |
-| 2 | Keep it healthy: access, backups, updates, speed, forms and outages |
+| 2 | Keep it healthy: access, hosting, backups, updates, speed, forms and outages |
 | 3 | Get it found, prove it works: search, local listings, analytics and capstone |
 
 - `public/slides.js`: every slide and the list of days. Edit the lessons here.
