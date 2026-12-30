@@ -9,6 +9,8 @@
   "vars": {
     "TOOL": "websitetrack",
     "PREFIX": "websitetrack:",
+    "STAFF_TOPIC": "STAFF WEBSITE MANAGEMENT",
+    "STAFF_PREFIX": "webstaff:",
     "TITLE": "Website Management Track"
   },
   "assets": {

@@ -4,11 +4,13 @@
    (Objectives, Training Agenda, the slides), the Practice Lab (the day's activities), the Knowledge Check (its start page, the questions, Day Complete). A trainee
    picks an answer in a Knowledge Check and gets a score (pass mark 80); a trainer can also just show it. Their record (last step, answers,
    best scores) is saved to their account by worker.js, with a copy in this browser; a trainer's own clicks are not saved to anyone. #12 opens slide
-   12, #day2 a day's Objectives, #lab the Practice Lab, #lab2 and #check2 a day's own, #scorecard the Scorecard; nothing is the dashboard. */
+   12, #day2 a day's Objectives, #lab the Practice Lab, #lab2 and #check2 a day's own, #scorecard the Scorecard; nothing is the dashboard.
+   🧑‍💼 In the staff edition (/api/me says staff) nobody marks anything: a practice is a page to write on and hand in, and a day is complete when
+   its Knowledge Check is passed and its practices are handed in. staff-edition.js has its words. */
 (function () {
     const $ = (id) => document.getElementById(id), nav = $('tk-nav'), PORTAL = 'https://cm-training-activity.pages.dev';
     $('tk-year').textContent = new Date().getFullYear();
-    let trainer = false, cur = -1, marks = {};
+    let trainer = false, staff = false, cur = -1, marks = {};
 
     const { days, slides } = window.LSH_TRACK, N = slides.length, KEY = 'LSH_TRACK_' + document.body.dataset.track, PASS = 80;
     const KIND = { lesson: 'Lesson', practice: 'Practice Lab', mark: 'Practice Lab', quiz: 'Knowledge Check' };
@@ -32,23 +34,23 @@
     const TAG = (m) => ['Lesson', /^Capstone/.test(m[0]) ? 'Capstone' : 'Practice Lab', 'Assessment'][PART[slides[m[1] - 1][0]]];
 
     /* ---------- the trainee's own record: on their account, with a copy in this browser ---------- */
-    const NEW = () => ({ step: '', ans: {}, best: {}, tries: {}, at: 0 });
+    const NEW = () => ({ step: '', ans: {}, best: {}, tries: {}, at: 0, work: {} });
     let rec = NEW(), KEYR = '', timer = 0, dirty = false;
     const local = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
     const keep = () => { try { localStorage.setItem(KEYR, JSON.stringify({ ...rec, dirty })); } catch (e) { /* no copy here */ } };
     const say = (t) => { $('tk-saved').hidden = !t; $('tk-saved').textContent = t || ''; };
     // an answer is saved within seconds; only a change of page can wait (the storage is shared with the Portal's sign-in, so few writes)
-    let due = Infinity;
+    let due = Infinity, late = false; const wrote = new Set();
     function save(wait = 3000) { dirty = !trainer; keep(); if (trainer) return; due = Math.min(due, Date.now() + wait); clearTimeout(timer); timer = setTimeout(send, due - Date.now()); }
     async function send(last) {
         if (!dirty || trainer) return;
-        clearTimeout(timer); due = Infinity; const sent = JSON.stringify(rec); dirty = false;
+        clearTimeout(timer); due = Infinity; const ws = [...wrote], sent = JSON.stringify({ ...rec, work: Object.fromEntries(ws.map((id) => [id, rec.work[id]])) }); dirty = false; wrote.clear();   // (only the practices written in since the last save)
         try {
             const r = await fetch('/api/record', { method: 'PUT', body: sent, headers: { 'Content-Type': 'application/json' }, keepalive: last === true });
-            if (r.status === 401) { dirty = true; keep(); say('You’ve been signed out. Open the course from the Portal again and your answers will be saved.'); return; }
+            if (r.status === 401) { dirty = true; ws.forEach((id) => wrote.add(id)); keep(); say('You’ve been signed out. Open the course from the Portal again and your answers will be saved.'); return; }
             if (!r.ok) throw 0;
-            rec.at = (await r.json()).at; keep(); say('');
-        } catch (e) { dirty = true; keep(); say('Your progress isn’t saved yet. Trying again…'); timer = setTimeout(send, 8000); }
+            rec.at = (await r.json()).at; keep(); say(''); if (late) { late = false; workNote(); } return true;
+        } catch (e) { dirty = true; ws.forEach((id) => wrote.add(id)); keep(); say('Your progress isn’t saved yet. Trying again…'); timer = setTimeout(send, 8000); }
     }
     addEventListener('pagehide', () => send(true));
     document.addEventListener('visibilitychange', () => { if (document.hidden) send(true); });
@@ -59,12 +61,14 @@
         const q = inDay(d, 'quiz'), a = q.filter((n) => rec.ans[quizId(n)]), ok = a.filter((n) => rec.ans[quizId(n)] === right(n));
         return { of: q.length, answered: a.length, ok: ok.length, all: a.length === q.length, pct: Math.round(ok.length / q.length * 100) };
     }
-    const passed = (d) => (rec.best[d.n] ?? -1) >= PASS;
+    const handed = (id) => (rec.work[id] || {}).sent, owed = (d) => staff ? practices(d).filter((p) => !handed(p.id)) : [];   // (a staff day's practices still to hand in)
+    const checked = (d) => (rec.best[d.n] ?? -1) >= PASS, passed = (d) => checked(d) && !owed(d).length;
 
     /* ---------- the Scorecard's arithmetic: r is a trainee's record, m what the trainers gave them ---------- */
     const practices = (d) => inDay(d, 'practice').map((n) => ({ id: quizId(n), topic: slides[n - 1][1].split(' · ')[0], title: slides[n - 1][2] }));
     const avg = (a) => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
     function dayCard(d, r, m) {
+        if (staff) return staffCard(d);
         const kc = r.best[d.n] ?? null, ps = practices(d).map((p) => ({ ...p, score: (m.scores || {})[p.id] ?? null })), begun = kc !== null || inDay(d, 'quiz').some((n) => r.ans[quizId(n)]) || ps.some((p) => p.score !== null);
         const total = avg([kc, ...ps.map((p) => p.score)].filter((x) => x !== null));   // (a piece not marked yet is left out, not counted as 0)
         const result = !begun ? 'Not Started' : kc === null ? 'In Progress' : kc >= PASS && ps.every((p) => p.score === null || p.score >= PASS) ? 'Passed' : 'Needs Work';
@@ -72,9 +76,13 @@
         ps.forEach((p) => { if (p.score === null) todo.push(`${p.topic} is not marked yet.`); else if (p.score < PASS) todo.push(`Redo ${p.topic}.`); });
         return { d, kc, ps, total, result, todo };
     }
+    function staffCard(d) {
+        const kc = rec.best[d.n] ?? null, left = owed(d), ps = practices(d).map((p) => ({ ...p, score: null })), begun = kc !== null || inDay(d, 'quiz').some((n) => rec.ans[quizId(n)]) || ps.some((p) => rec.work[p.id]);
+        return { d, kc, ps, total: kc, result: !begun ? 'Not Started' : passed(d) ? 'Passed' : kc !== null && kc < PASS ? 'Needs Work' : 'In Progress', todo: [kc === null ? 'Take the Knowledge Check.' : kc < PASS ? 'Take the Knowledge Check again.' : '', ...left.map((p) => `Hand in ${p.title}.`)].filter(Boolean) };
+    }
     function card(r, m) {
-        const ds = days.map((d) => dayCard(d, r, m)), left = ds.flatMap((x) => x.ps).filter((p) => p.score === null).length, all = ds.every((x) => x.result === 'Passed');
-        return { ds, left, total: avg(ds.map((x) => x.total).filter((x) => x !== null)), result: all ? (left ? 'Practices To Mark' : 'Ready For Certification') : ds.every((x) => x.result === 'Not Started') ? 'Not Started' : ds.some((x) => x.result === 'Needs Work') ? 'Needs Work' : 'In Progress' };
+        const ds = days.map((d) => dayCard(d, r, m)), left = staff ? 0 : ds.flatMap((x) => x.ps).filter((p) => p.score === null).length, all = ds.every((x) => x.result === 'Passed');
+        return { ds, left, total: avg(ds.map((x) => x.total).filter((x) => x !== null)), result: all ? (staff ? 'Completed' : left ? 'Practices To Mark' : 'Ready For Certification') : ds.every((x) => x.result === 'Not Started') ? 'Not Started' : ds.some((x) => x.result === 'Needs Work') ? 'Needs Work' : 'In Progress' };
     }
 
     /* ---------- the dashboard ---------- */
@@ -84,7 +92,7 @@
     function cards() {
         $('tk-days').innerHTML = days.map((d, i) => {
             const p = inDay(d, 'practice'), c = dayCard(d, rec, marks);
-            const st = c.kc >= PASS ? `✓ Completed · ${c.kc}` : c.kc !== null ? `Score ${c.kc}` : '';
+            const st = staff && c.kc >= PASS && !passed(d) ? `Check passed · ${c.kc}` : c.kc >= PASS ? `✓ Completed · ${c.kc}` : c.kc !== null ? `Score ${c.kc}` : '';
             // the day they are in: straight back to their place
             const k = fromHash(rec.step), on = k >= 0 && steps[k].i === i && k > stepOf('obj', i) && steps[k].t !== 'done';
             return `<article class="tk-day"><div class="hd"><small>${d.name}${st ? ` · <b>${st}</b>` : ''}</small><h2>${esc(d.title)}</h2></div><div class="bd"><i aria-hidden="true">${d.icon}</i><p>${esc(d.theme)}</p></div>
@@ -115,15 +123,46 @@
                 <p class="k">⌨️ Keys: press an answer’s number (1 to 4) to pick it, and the right arrow to go on.</p></section></div>`;
         },
         done(d, i) {
+            if (checked(d) && owed(d).length) { const left = owed(d), at = inDay(d, 'practice').find((n) => quizId(n) === left[0].id);
+                return `<div class="pg-card pg-done"><h4>🏁 ${d.name} · ${esc(d.title)}</h4><h2>Almost There</h2><p class="n"><b class="ok">${rec.best[d.n]}</b><span>Knowledge Check passed</span></p><p>To complete the day, hand in ${left.length > 1 ? 'these practices' : 'this practice'}: ${left.map((p) => esc(p.title)).join('; ')}.</p><button type="button" class="tk-gold" data-go="${at}">Go To The Practice →</button></div>`; }
             const s = score(d), ok = passed(d), left = s.of - s.answered, best = rec.best[d.n];
-            return `<div class="pg-card pg-done"><h4>🏁 ${d.name} · ${esc(d.title)}</h4><h2>${ok ? `${d.name} Complete` : s.all ? 'Almost There' : 'Finish The Knowledge Check First'}</h2>
+            return `<div class="pg-card pg-done"><h4>🏁 ${d.name} · ${esc(d.title)}</h4><h2>${ok ? `${d.name} Complete` : s.all || checked(d) ? 'Almost There' : 'Finish The Knowledge Check First'}</h2>
                 <p class="n"><b class="${ok ? 'ok' : ''}">${ok ? best : s.all ? s.pct : `${s.answered}/${s.of}`}</b><span>${ok ? `Your best score · Pass mark ${PASS}` : s.all ? `${s.ok} of ${s.of} correct · Pass mark ${PASS}` : `${left} question${left > 1 ? 's' : ''} left to answer`}</span></p>
-                <p>${ok ? (days[i + 1] ? `When it’s time for ${days[i + 1].name}, open its card on the Dashboard.` : 'That was the last day of the training. Well done.') : s.all ? 'Look again at the lessons you missed, then take the Knowledge Check again.' : 'A day is complete when its Knowledge Check is passed.'}</p>
+                <p>${ok ? (days[i + 1] ? `When it’s time for ${days[i + 1].name}, open its card on the Dashboard.` : 'That was the last day of the training. Well done.') : s.all ? 'Look again at the lessons you missed, then take the Knowledge Check again.' : staff ? 'A day is complete when its practices are handed in and its Knowledge Check is passed.' : 'A day is complete when its Knowledge Check is passed.'}</p>
                 ${ok ? `<ul>${li(d.takeaways)}</ul>` : `<button type="button" class="tk-gold" data-${s.all ? 'retake' : 'go'}="${s.all ? i : inDay(d, 'quiz').find((n) => !rec.ans[quizId(n)])}">${s.all ? 'Take It Again' : 'Go To The Knowledge Check'} →</button>`}</div>`;
         }
     };
+    /* 🧑‍💼 a staff practice: what you are given, a box for each step, then hand it in and check it yourself */
+    const MOST = 6000;   // a box's room (staff.js keeps the same)
+    function workHtml(n) {
+        const id = quizId(n), w = rec.work[id] || { a: [] }, t = document.createElement('template'); t.innerHTML = slides[n - 1][3];
+        const given = t.content.querySelector('.panel'), tag = given.querySelector('.tag'), steps = [...t.content.querySelectorAll('.step-body')]; if (tag) tag.remove();
+        return `<div class="pg-work" data-work="${id}"><section class="w-given"><h3>📂 ${esc(tag ? tag.textContent : 'The Scenario')}</h3><small>${esc(slides[n - 1][1])}</small>${given.innerHTML}<p class="w-src">Fictional scenario. Never put client information here.</p></section>
+            <section class="w-todo"><h3>✍️ Your Work</h3>${steps.map((s, i) => `<label><span><i>${i + 1}</i><b>${s.querySelector('h3').innerHTML}</b> ${s.querySelector('p').innerHTML}</span><textarea data-box="${i}" rows="3" maxlength="${MOST}" placeholder="Write your answer here">${esc(w.a[i] || '')}</textarea></label>`).join('')}
+            <div class="w-end"><p id="w-note" role="status"></p><button type="button" class="tk-gold" id="w-hand">📤 Hand In</button></div>
+            <div class="w-check" id="w-check" hidden><h3>🔎 Now Check It Yourself</h3><ul>${window.LSH_STAFF.check(id).map((c) => `<li>${c}</li>`).join('')}</ul><p>Found something? Change it above: it saves by itself.</p></div></section></div>`;
+    }
+    const boxes = () => [...page.querySelectorAll('[data-box]')], when0 = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    function workNote(t, bad) {
+        const box = page.querySelector('[data-work]'); if (!box) return;
+        const sent = handed(box.dataset.work), k = boxes().filter((b) => b.value.trim()).length, gone = sent && boxes().find((b) => !b.value.trim()), full = boxes().find((b) => b.value.length >= MOST);
+        if (!t && !trainer && (gone || full)) { bad = true; t = gone ? `Step ${+gone.dataset.box + 1} is empty. Your last answer stays until you write a new one.` : `Step ${+full.dataset.box + 1} is full: a box holds ${MOST.toLocaleString('en-US')} characters. Check that the end of your answer is there.`; }
+        $('w-note').className = bad ? 'bad' : sent ? 'ok' : ''; $('w-note').textContent = t || (trainer ? 'Staff write here and hand it in. Nothing you type is saved.' : sent ? `✓ Handed in ${when0(sent)}. Changes save by themselves.` : `${k} of ${boxes().length} steps written${k ? ' · saved as you write' : ''}`);
+        $('w-hand').hidden = !!sent || trainer; $('w-check').hidden = !sent;
+    }
+    page.addEventListener('input', (ev) => {
+        const b = ev.target.closest('[data-box]'); if (!b || trainer) return; const id = page.querySelector('[data-work]').dataset.work;
+        rec.work[id] = { ...rec.work[id], a: boxes().map((x) => x.value), at: new Date().toISOString() }; wrote.add(id); save(); workNote();
+    });
+    page.addEventListener('click', async (ev) => {
+        if (!ev.target.closest('#w-hand')) return;
+        const empty = boxes().find((b) => !b.value.trim()); if (empty) { empty.focus(); return workNote(`Write an answer for step ${+empty.dataset.box + 1} first.`, true); }
+        const id = page.querySelector('[data-work]').dataset.work, now = new Date().toISOString();
+        rec.work[id] = { a: boxes().map((x) => x.value), at: now, sent: now }; wrote.add(id); dirty = true; workNote('Handing it in…');
+        const ok = await send(); late = !ok; acts(days[steps[cur].i]); workNote(ok ? '' : 'Not saved yet. It will be handed in when your connection is back.', !ok); $('w-check').scrollIntoView({ block: 'nearest' });
+    });
     // the page's words shrink until it fits the stage (on a phone the page scrolls instead)
-    function fitPage() { const c = page.firstElementChild; if (page.hidden || !c) return; let z = 1; c.style.zoom = 1; if (innerWidth <= 1000) return; while (z > .5 && (page.scrollHeight > page.clientHeight + 1 || [...c.querySelectorAll('.pg-seq,.pg-card')].some((x) => x.scrollHeight > x.clientHeight + 1))) { z -= .03; c.style.zoom = z; } }
+    function fitPage() { const c = page.firstElementChild; if (page.hidden || !c || c.classList.contains('pg-work')) return; let z = 1; c.style.zoom = 1; if (innerWidth <= 1000) return; while (z > .5 && (page.scrollHeight > page.clientHeight + 1 || [...c.querySelectorAll('.pg-seq,.pg-card')].some((x) => x.scrollHeight > x.clientHeight + 1))) { z -= .03; c.style.zoom = z; } }
     new ResizeObserver(fitPage).observe(page);
 
     /* ---------- the player ---------- */
@@ -197,9 +236,11 @@
         cur = Math.min(steps.length - 1, Math.max(0, k));
         const s = steps[cur], i = s.i, d = days[i], first = partStep(i, s.p), len = steps.filter((x) => x.i === i && x.p === s.p).length, pos = cur - first + 1, m = s.t === 'slide' ? modAt(d, s.n) : -1;
         at = s.n || 0;
-        view('tk-player'); box.hidden = !at; page.hidden = !!at; acts(s.p === 1 ? d : null);
+        const write = staff && !!at && slides[at - 1][0] === 'practice';
+        view('tk-player'); box.hidden = !at || write; page.hidden = !!at && !write; acts(s.p === 1 ? d : null);
         $('tk-route').innerHTML = ROUTE.map(([ic, t], p) => `<button type="button" data-step="${partStep(i, p)}"${p === s.p ? ' aria-current="page"' : ''}><b>${p + 1}</b>${ic} ${t}${p === 2 && passed(d) ? ' ✓' : ''}</button>`).join('<i aria-hidden="true">→</i>');
-        if (at) { dress(at); fit(); if (slides[at - 1][0] === 'quiz') mark(); }
+        if (write) { stage.innerHTML = ''; page.innerHTML = workHtml(at); page.scrollTop = 0; workNote(); }
+        else if (at) { dress(at); fit(); if (slides[at - 1][0] === 'quiz') mark(); }
         else { page.innerHTML = draw[s.t](d, i); page.scrollTop = 0; fitPage(); }
         $('tk-chip').textContent = `${d.name} · ${at ? KIND[slides[at - 1][0]] : PAGE[s.t]}`;
         $('tk-title').textContent = at && s.p === 0 ? d.modules[m][0] : d.title;
@@ -218,7 +259,7 @@
     const show = (n) => go(slideStep(n));
 
     /* ---------- 🧪 the Practice Lab: a day's activities beside the one open, and every day's on one page ---------- */
-    const status = (p) => { const v = (marks.scores || {})[p.id] ?? null; return trainer ? ['', 'Trainees work this at their desk'] : v === null ? ['', 'Not marked yet'] : v >= PASS ? ['ok', `✓ Passed · ${v}`] : ['bad', `Do it again · ${v}`]; };
+    const status = (p) => { if (staff && !trainer) return handed(p.id) ? ['ok', '✓ Handed in'] : ['', rec.work[p.id] ? 'Started' : 'Not started']; const v = (marks.scores || {})[p.id] ?? null; return trainer ? ['', staff ? 'Staff write this and hand it in' : 'Trainees work this at their desk'] : v === null ? ['', 'Not marked yet'] : v >= PASS ? ['ok', `✓ Passed · ${v}`] : ['bad', `Do it again · ${v}`]; };
     function acts(d) {
         $('tk-acts').hidden = !d; document.querySelector('.tk-stage').classList.toggle('lab', !!d); if (!d) return;
         const pr = inDay(d, 'practice'), here = pr.filter((n) => n <= at).pop();
@@ -239,21 +280,21 @@
     const prev = () => steps[cur].t === 'obj' ? home() : go(cur - 1);
 
     /* ---------- 🏅 the Scorecard: a trainee's own, or everyone's for a trainer ---------- */
-    const sc = $('tk-score'), CLS = { 'Passed': 'ok', 'Ready For Certification': 'ok', 'Practices To Mark': 'mid', 'Needs Work': 'bad' };
+    const sc = $('tk-score'), CLS = { 'Passed': 'ok', 'Ready For Certification': 'ok', 'Completed': 'ok', 'Practices To Mark': 'mid', 'Needs Work': 'bad' };
     const pill = (t) => `<span class="sc-pill ${CLS[t] || ''}">${t}</span>`, num = (v) => v === null ? '–' : v;
     const bkey = (b) => String(b || '').trim(), when = (t) => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not yet';
     let list = [], batch = '', who = '', open = '', poll = 0;
     // one trainee: every day, every graded piece and why. edit: the trainer's boxes
     function cardHtml(x, edit) {
-        const c = card(x.rec, x.marks), miss = (d) => inDay(d, 'quiz').filter((n) => x.rec.ans[quizId(n)] && x.rec.ans[quizId(n)] !== right(n));
+        const c = card(x.rec, x.marks), miss = (d) => inDay(d, 'quiz').some((n) => !x.rec.ans[quizId(n)]) ? [] : inDay(d, 'quiz').filter((n) => x.rec.ans[quizId(n)] && x.rec.ans[quizId(n)] !== right(n));
         const opt = (n, l) => { const t = document.createElement('div'); t.innerHTML = slides[n - 1][3]; const o = [...t.querySelectorAll('.opt')].find((e) => e.querySelector('.ltr').textContent.trim() === l); return o ? o.lastElementChild.textContent : l; };
         const row = (name, kind, score, why) => `<tr><td>${name}<small>${kind}</small></td><td class="n">${score}</td><td>${why}</td></tr>`;
         return `<div class="sc-sum"><div><b>${num(c.total)}</b><span>Overall</span></div><div><b>${c.ds.filter((y) => y.result === 'Passed').length}/${days.length}</b><span>Days Passed</span></div><div><b>${PASS}</b><span>Pass Mark</span></div><div>${pill(c.result)}<span>Result</span></div></div>
             ${c.ds.map((y) => `<section class="sc-day"><header><h3>${y.d.name} · ${esc(y.d.title)}</h3><b>${num(y.total)}</b>${pill(y.result)}</header><table><thead><tr><th>Activity</th><th>Score</th><th>Why This Score</th></tr></thead><tbody>
             ${row('Knowledge Check', `${inDay(y.d, 'quiz').length} Questions`, num(y.kc), y.kc === null ? 'Not taken yet.' : `Best of ${x.rec.tries[y.d.n] || 1} ${x.rec.tries[y.d.n] > 1 ? 'tries' : 'try'}.` + (miss(y.d).length ? ` Missed on the last try:<ul>${miss(y.d).map((n) => `<li>${esc(slides[n - 1][2])}<br><i>Answered:</i> ${esc(opt(n, x.rec.ans[quizId(n)]))}<br><i>Correct:</i> ${esc(opt(n, right(n)))}</li>`).join('')}</ul>` : ''))}
-            ${y.ps.map((p) => row(esc(p.title), esc(p.topic), edit ? `<input type="number" min="0" max="100" step="1" inputmode="numeric" data-p="${p.id}" value="${p.score ?? ''}" aria-label="Score for ${esc(p.topic)}, 0 to 100">` : num(p.score), p.score === null ? 'Not marked yet.' : p.score >= PASS ? 'Marked by your trainer. Passed.'.replace('your trainer', edit ? 'a trainer' : 'your trainer') : `Marked by ${edit ? 'a' : 'your'} trainer. Below ${PASS}: do it again.`)).join('')}
+            ${y.ps.map((p) => row(esc(p.title), esc(p.topic), edit ? `<input type="number" min="0" max="100" step="1" inputmode="numeric" data-p="${p.id}" value="${p.score ?? ''}" aria-label="Score for ${esc(p.topic)}, 0 to 100">` : staff ? (handed(p.id) ? '✓' : '–') : num(p.score), staff ? (handed(p.id) ? `Handed in ${when0(handed(p.id))}.` : 'Not handed in yet.') : p.score === null ? 'Not marked yet.' : p.score >= PASS ? 'Marked by your trainer. Passed.'.replace('your trainer', edit ? 'a trainer' : 'your trainer') : `Marked by ${edit ? 'a' : 'your'} trainer. Below ${PASS}: do it again.`)).join('')}
             </tbody></table>${y.todo.length ? `<p class="sc-todo"><b>Next:</b> ${esc(y.todo.join(' '))}</p>` : ''}</section>`).join('')}
-            <section class="sc-day"><header><h3>Trainer’s Remark</h3></header>${edit ? `<textarea id="sc-note" maxlength="500" rows="3" aria-label="Trainer’s remark" placeholder="What went well, and what to work on. The trainee sees this.">${esc(x.marks.note || '')}</textarea>` : `<p class="sc-todo">${esc(x.marks.note || 'No remark yet.')}</p>`}</section>`;
+            ${staff ? '' : `<section class="sc-day"><header><h3>Trainer’s Remark</h3></header>${edit ? `<textarea id="sc-note" maxlength="500" rows="3" aria-label="Trainer’s remark" placeholder="What went well, and what to work on. The trainee sees this.">${esc(x.marks.note || '')}</textarea>` : `<p class="sc-todo">${esc(x.marks.note || 'No remark yet.')}</p>`}</section>`}`;
     }
     function drawScore() {
         const keepTop = sc.scrollTop, one = trainer && open ? list.find((x) => x.id === open) : null;
@@ -331,29 +372,36 @@
     $('tk-map-b').onclick = () => openMap(steps[cur].i);
     $('tk-full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : $('tk-player').requestFullscreen();
     document.addEventListener('keydown', (ev) => {
-        if (cur < 0 || map.open || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+        if (cur < 0 || map.open || /^(TEXTAREA|INPUT|SELECT)$/.test(ev.target.tagName) || ev.altKey || ev.ctrlKey || ev.metaKey) return;
         if (ev.key === 'ArrowRight' || ev.key === 'PageDown') { ev.preventDefault(); next(); }
         else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); if (steps[cur].t !== 'obj') prev(); }
         else if (at && slides[at - 1][0] === 'quiz' && /^[a-d1-4]$/i.test(ev.key)) { const o = stage.querySelectorAll('.opt')['abcd1234'.indexOf(ev.key.toLowerCase()) % 4]; if (o) pick(o); }
     });
-    window.addEventListener('hashchange', () => { const h = location.hash.slice(1), k = fromHash(h); if (h === 'scorecard') { if (sc.hidden) scorecard(); return; } if (h === 'lab') { lab(); return; } if (k >= 0 && k !== cur) go(k); else if (!h && $('tk-home').hidden) home(); });
+    window.addEventListener('hashchange', () => { const h = location.hash.slice(1), k = fromHash(h); if (h === 'scorecard' && !(staff && trainer)) { if (sc.hidden) scorecard(); return; } if (h === 'lab') { lab(); return; } if (k >= 0 && k !== cur) go(k); else if (!h && $('tk-home').hidden) home(); });
+    function dressStaff() {
+        window.LSH_STAFF.apply(); document.body.classList.add('staff');
+        const t = document.querySelector('.sim-title'); t.textContent += ' · Staff CLE';
+        document.querySelector('.tk-hero p').textContent = document.querySelector('.tk-hero p').textContent.replace('hands-on', 'at your own pace');
+    }
     // who is signed in, and their record, then the page. A trainee gets the watermark and the copy and print guards, a trainer doesn't
     (async () => {
         let me = null;
         try { const r = await fetch('/api/me'); if (r.status === 401) { location.reload(); return; } me = await r.json(); } catch (e) { /* no connection: the lessons still open */ }
-        trainer = !!me && me.role === 'trainer'; if (me && window.lshNoCopy) lshNoCopy.setUser(me);
-        KEYR = `${KEY}_REC_${me ? me.id || 'trainer' : 'offline'}`;
+        trainer = !!me && me.role === 'trainer'; staff = !!me && !!me.staff; if (staff) dressStaff(); if (me && window.lshNoCopy) lshNoCopy.setUser(me);
+        KEYR = `${KEY}_REC_${staff ? 'staff_' : ''}${me ? me.id || 'trainer' : 'offline'}`;
         try { localStorage.removeItem(KEY + '_REC'); } catch (e) { /* (the record from before it was kept by person) */ }
         const mine = local(KEYR); if (mine) { dirty = !!mine.dirty && !trainer; delete mine.dirty; rec = Object.assign(NEW(), mine); }
         if (me && !trainer) try {
-            const o = await (await fetch('/api/record')).json(); marks = o.marks;
+            const got = await fetch('/api/record'); if (got.status === 403) { document.querySelector('main').innerHTML = '<h1 style="padding:60px;text-align:center">Your access to this course has been closed. Please ask your administrator if you believe this is a mistake.</h1>'; return; }
+            const o = await got.json(); marks = o.marks;
             // the newer copy, and the best scores of both
             const top = (a, b) => { const r = { ...a }; for (const k in b) r[k] = Math.max(b[k], r[k] ?? 0); return r; };
             const best = top(o.rec.best, rec.best), tries = top(o.rec.tries, rec.tries), theirs = o.rec.at > rec.at;
-            if (theirs) rec = { step: o.rec.step, ans: o.rec.ans, at: o.rec.at }; Object.assign(rec, { best, tries });
+            const work = { ...o.rec.work }; for (const id in rec.work) if (!work[id] || (work[id].at || '') < (rec.work[id].at || '')) { work[id] = rec.work[id]; wrote.add(id); dirty = true; }   // (each practice's newest writing)
+            if (theirs) rec = { step: o.rec.step, ans: o.rec.ans, at: o.rec.at }; Object.assign(rec, { best, tries, work });
             if (dirty) save(); else keep();
         } catch (e) { say('Your saved progress couldn’t be loaded. Refresh the page to try again.'); }
-        nav.innerHTML = `${me ? `<a class="tk-link" href="#lab">🧪 Practice Lab</a> <a class="tk-link" href="#scorecard">🏅 ${trainer ? 'Scorecards' : 'My Scorecard'}</a> ` : ''}<a class="tk-link" href="${PORTAL}/programs.html">← LSH Academy Index</a>`;
-        const h = location.hash.slice(1), k0 = fromHash(h); if (h === 'scorecard' && me) scorecard(); else if (h === 'lab') lab(); else if (k0 >= 0) go(k0); else home();
+        nav.innerHTML = `${me ? `<a class="tk-link" href="#lab">🧪 Practice Lab</a> ${staff && trainer ? '' : `<a class="tk-link" href="#scorecard">🏅 ${trainer ? 'Scorecards' : 'My Scorecard'}</a> `}` : ''}<a class="tk-link" href="${PORTAL}/programs.html${staff ? '?index=staff' : ''}">← ${staff ? 'Staff CLE' : 'LSH Academy'} Index</a>`;
+        const h = location.hash.slice(1), k0 = fromHash(h); if (h === 'scorecard' && me && !(staff && trainer)) scorecard(); else if (h === 'lab') lab(); else if (k0 >= 0) go(k0); else home();
     })();
 })();
